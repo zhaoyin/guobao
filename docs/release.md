@@ -36,3 +36,18 @@ gh repo create <owner>/guobao --public --source=. --remote=origin --push --descr
 ## CI（模板）
 
 `.github/workflows/release.yml`：推 `v*` 标签 → 建库 → 测试 → 打包 → 发布 zip 到 GitHub Release。
+
+## 已发布（2026-11-29）
+
+| 渠道 | 地址 | 说明 |
+|---|---|---|
+| GitHub | https://github.com/zhaoyin/guobao | 公共仓库，topics：cultural-heritage / chinese-history / guobao / sqlite / agent-skill / workbuddy |
+| GitHub Release | https://github.com/zhaoyin/guobao/releases/tag/v0.1.0 | 资产 `workbuddy-guobao-0.1.0.zip` |
+| Gitee | https://gitee.com/uorder/guobao | 公共仓库，国内镜像 |
+| Gitee Release | https://gitee.com/uorder/guobao/releases/tag/v0.1.0 | 同上 zip |
+
+- zip：**653,769 B**，sha256 `ef57bf35e0d60b1b45f6bf8ad66f10978f70943f02e520dfe29b3e783a52680d`
+- 两个渠道的 zip 已对齐为同一份（GitHub 原先 CI 重建版本已用本地版本覆盖，CDN 需几分钟刷新；
+  校验用 `?cb=<时间戳>` 绕过缓存）。
+- 实测：从两个 Release 分别下载 zip → 解压 → `python3 scripts/guobao.py search 故宫 --db data/heritage.db`
+  均返回「故宫/沈阳故宫/明故宫遗址」，`audit` PASS。
