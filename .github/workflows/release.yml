@@ -1,0 +1,28 @@
+name: release-guobao
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 建库与验收
+        run: |
+          python3 tools/guobao.py build
+          python3 tools/guobao.py audit
+          python3 -m unittest discover -s tests
+      - name: 打包
+        run: python3 tools/build_workbuddy_pkg.py --check && python3 tools/build_workbuddy_pkg.py
+      - name: 发布
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: 国保·全国重点文物保护单位 ${{ github.ref_name }}
+          files: dist/workbuddy-guobao-*.zip
