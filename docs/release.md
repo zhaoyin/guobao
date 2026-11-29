@@ -64,4 +64,8 @@ gh repo create <owner>/guobao --public --source=. --remote=origin --push --descr
   （官方公告的 762 处不含这 50 处合并项；上游按独立记录计）。
 - **产物**：`dist/workbuddy-guobao-0.1.1.zip`，**655,253 B**，
   sha256 `fe2ca4d772b4516e0e35cc92e84cf1036561ce80afc8f79ec870c5673817ba31`；`python3 -m unittest discover -s tests` 14 项通过。
-- **待办**：GitHub / Gitee 的 Release 资产仍是 v0.1.0 的旧 zip，重新上传 0.1.1 后才能与仓库对齐。
+- **已上传（2026-11-29）**：GitHub `v0.1.1`、Gitee `v0.1.1` 各一份 `workbuddy-guobao-0.1.1.zip`，
+  两端下载校验 sha256 均 = `fe2ca4d7…`；旧 `v0.1.0` 发布说明已加「请用 v0.1.1」提示。
+- **注意**：仓库带 `v*` 标签的 CI（`release-guobao`）会在推标签时自动建 Release 并打包；
+  本轮 CI 产物先于本地发布生成、内容已核对为 5108 条，但字节与本地包不同（不同平台构建的 SQLite 页布局差异），
+  最终把两端资产统一覆盖成本地包，保证 sha 可复现、与文档一致。
