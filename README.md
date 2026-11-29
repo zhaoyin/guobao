@@ -1,6 +1,6 @@
 # 国保·全国重点文物保护单位（guobao）
 
-中国**全国重点文物保护单位**（国保）的结构化检索与分析技能：5109 项、8 批次、31 个省级行政区、
+中国**全国重点文物保护单位**（国保）的结构化检索与分析技能：5108 项、8 批次、31 个省级行政区、
 六类文物，装进一个 **2.2 MB 的 SQLite**，离线可用、零第三方依赖、WorkBuddy 包仅 637 KB。
 
 > 搜索关键词：国保、文物保护单位、全国重点文物保护单位、文保、文化遗产、古建筑、古遗址、
@@ -27,7 +27,7 @@ python3 tools/guobao.py query --province 山西 --batch 7 --category 古建筑 -
 ## 数据来源
 
 `https://github.com/lingdian1226/china-cultural-heritage`，commit `0dbd96e`（2026-03-06），
-31 个省级 JSON、5109 条记录。详细口径与已知偏差见 [DATA-SOURCE.md](DATA-SOURCE.md) 和 `SKILL.md`。
+31 个省级 JSON、5108 条记录（上游 5109，剔除 1 条重复）。详细口径与已知偏差见 [DATA-SOURCE.md](DATA-SOURCE.md) 和 `SKILL.md`。
 上游未附 LICENSE，对外分发前请先核对授权；本仓库代码为 MIT。
 
 ## 目录

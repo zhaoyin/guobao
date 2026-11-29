@@ -14,6 +14,14 @@ from . import db
 
 _PUNCT = "，。、；：！？（）〔〕【】《》〈〉·…—～「」『』“”‘’\"'.,;:!?()[]{}<>"
 
+# 上游快照里的重复记录（2026-11-29 对账）：同一处「八宝山革命公墓」登记了两行。
+# 保留 7-1991-5-330（"北京市八宝山革命公墓"，年代「近现代」，国务院 2014 年增补、编号见官方名录），
+# 剔除 7-1944-5-331（"八宝山革命公墓"，年代「1950年」）——第七批新增 1943 处 + 增补 1 处 = 1944 处，
+# 重复行正是第七批多出的那 1 条（库内 1945）。
+DEDUPE = {
+    "7-1944-5-331": ("11", "与 7-1991-5-330 重复（同一处八宝山革命公墓），保留官方编号行"),
+}
+
 CATEGORY_CN = {
     "archaeological-sites": "古遗址",
     "ancient-tombs": "古墓葬",
@@ -53,11 +61,13 @@ def bigrams(s: str) -> str:
 
 @dataclass
 class BuildReport:
-    items: int = 0
+    items: int = 0            # 入库条数（去重后）
+    source_items: int = 0     # 源 JSON 条数（去重前）
     provinces: int = 0
     batches: int = 0
     seconds: float = 0.0
     missing: list[str] = field(default_factory=list)
+    deduped: list[str] = field(default_factory=list)
 
 
 def iter_items(path: Path):
@@ -83,6 +93,9 @@ def build(conn: sqlite3.Connection, data_root: Path, verbose: bool = False) -> B
         raw = path.read_bytes()
         items, doc = iter_items(path)
         province = (doc.get("province") if isinstance(doc, dict) else None) or (items[0].get("province") if items else "")
+        valid = [i for i in items if isinstance(i, dict)
+                 and str(i.get("id") or "").strip() and str(i.get("name") or "").strip()]
+        upstream = len(valid)
         count = 0
         for item in items:
             if not isinstance(item, dict):
@@ -91,6 +104,9 @@ def build(conn: sqlite3.Connection, data_root: Path, verbose: bool = False) -> B
             name = str(item.get("name") or "").strip()
             if not uid or not name:
                 rep.missing.append(f"{code}: 缺 id/name 的记录")
+                continue
+            if uid in DEDUPE:
+                rep.deduped.append(f"{uid}（{code}）")
                 continue
             if uid in seen_uid:
                 rep.missing.append(f"{code}: 重复 id {uid}")
@@ -122,10 +138,11 @@ def build(conn: sqlite3.Connection, data_root: Path, verbose: bool = False) -> B
             count += 1
         conn.execute(
             "INSERT OR REPLACE INTO source_file(province_code,path,items,sha256,mtime) VALUES(?,?,?,?,?)",
-            (code, path.name, count, hashlib.sha256(raw).hexdigest(),
+            (code, path.name, upstream, hashlib.sha256(raw).hexdigest(),
              time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(path.stat().st_mtime))),
         )
         rep.items += count
+        rep.source_items += upstream
         rep.provinces += 1
         if verbose:
             print(f"  {path.name}: {count}", flush=True)
@@ -135,6 +152,8 @@ def build(conn: sqlite3.Connection, data_root: Path, verbose: bool = False) -> B
     db.set_meta(conn, "schema_version", str(db.SCHEMA_VERSION))
     db.set_meta(conn, "build_id", time.strftime("%Y-%m-%dT%H:%M:%S"))
     db.set_meta(conn, "items", str(rep.items))
+    db.set_meta(conn, "source_items", str(rep.source_items))
+    db.set_meta(conn, "deduped", str(len(rep.deduped)))
     db.set_meta(conn, "provinces", str(rep.provinces))
     db.set_meta(conn, "source_snapshot", _snapshot(conn))
     conn.commit()

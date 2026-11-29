@@ -9,6 +9,6 @@
 - format  : 人读文本 / JSON / Markdown 渲染
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 SKILL_NAME = "guobao"
 DISPLAY_NAME = "国保·全国重点文物保护单位"

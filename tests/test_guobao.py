@@ -32,9 +32,16 @@ class TestBuild(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_counts(self):
-        self.assertEqual(self.rep.items, 5109)
+        self.assertEqual(self.rep.items, 5108)
+        self.assertEqual(self.rep.source_items, 5109)
+        self.assertEqual(len(self.rep.deduped), 1)
         self.assertEqual(self.rep.provinces, 31)
         self.assertEqual(self.rep.batches, 8)
+
+    def test_deduped_duplicate(self):
+        rows = search.search(self.conn, search.Query(kw="八宝山", limit=10))
+        self.assertEqual([r["uid"] for r in rows], ["7-1991-5-330"])
+        self.assertEqual(rows[0]["era"], "近现代")
 
     def test_audit_passes(self):
         r = audit.audit(self.conn, DATA)
@@ -55,12 +62,12 @@ class TestBuild(unittest.TestCase):
 
     def test_batch_sums(self):
         rows = stats.counts(self.conn, "batch")
-        self.assertEqual(sum(n for _, n in rows), 5109)
-        self.assertEqual(dict(rows)["7"], 1945)
+        self.assertEqual(sum(n for _, n in rows), 5108)
+        self.assertEqual(dict(rows)["7"], 1944)
 
     def test_cross_matrix(self):
         data = stats.cross(self.conn, "batch", "category")
-        self.assertEqual(sum(sum(v.values()) for v in data["matrix"].values()), 5109)
+        self.assertEqual(sum(sum(v.values()) for v in data["matrix"].values()), 5108)
 
     def test_quality_core_fields(self):
         q = stats.quality(self.conn)
@@ -103,7 +110,7 @@ class TestCli(unittest.TestCase):
         out = pathlib.Path(self.tmp.name) / "all.csv"
         r = self.run_cli("export", "--format", "csv", "--out", str(out))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(len(out.read_text("utf-8").splitlines()) - 1, 5109)
+        self.assertEqual(len(out.read_text("utf-8").splitlines()) - 1, 5108)
 
     def test_audit_cli(self):
         r = self.run_cli("audit")

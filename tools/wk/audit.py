@@ -37,8 +37,10 @@ def audit(conn: sqlite3.Connection, data_root: Path) -> AuditReport:
         q = stats.quality(conn)
         rep.items = total
         rep.provinces = conn.execute("SELECT count(DISTINCT province_code) FROM heritage").fetchone()[0]
+        meta = {r[0]: r[1] for r in conn.execute("SELECT key,value FROM meta")}
+        deduped = int(meta.get("deduped") or 0)
         rep.checks = [
-            ("库内记录数", total > 0, f"{total} 条"),
+            ("库内记录数", total > 0, f"{total} 条（源 {meta.get('source_items', '?')} 条，去重 {deduped} 条）"),
             ("全文索引", fts == total, f"库 {total} / 索引 {fts}"),
             ("重复编号", q["duplicate_uid"] == 0, f"重复 {q['duplicate_uid']} 条"),
             ("批次范围", q["bad_batch"] == 0, f"越界 {q['bad_batch']} 条"),
@@ -51,26 +53,40 @@ def audit(conn: sqlite3.Connection, data_root: Path) -> AuditReport:
     codes = {p.stem for p in files}
     rep.provinces = len(files)
 
-    # 1/2/3：逐省条数与 sha256
+    # 1/2/3：逐省条数与 sha256（库内条数按「源 - 已登记去重」比对）
     count_bad, sha_bad, total = [], [], 0
+    db_counts = {r["province_code"]: r["n"] for r in conn.execute(
+        "SELECT province_code, count(*) AS n FROM heritage GROUP BY province_code")}
+    fixes_by_prov: dict[str, int] = {}
+    for _uid, (prov, _reason) in ingest.DEDUPE.items():
+        fixes_by_prov[prov] = fixes_by_prov.get(prov, 0) + 1
     for p in files:
         raw = p.read_bytes()
         items, _ = ingest.iter_items(p)
         n = len([x for x in items if isinstance(x, dict) and x.get("id") and x.get("name")])
         total += n
         row = db_rows.get(p.stem)
+        expected = n - fixes_by_prov.get(p.stem, 0)
+        got = db_counts.get(p.stem, 0)
         if row is None or row["items"] != n:
-            count_bad.append(f"{p.stem}: 源 {n} / 库 {(row['items'] if row else '缺')}")
+            count_bad.append(f"{p.stem}: 源文件表 {(row['items'] if row else '缺')} ≠ 源 {n}")
+        elif got != expected:
+            count_bad.append(f"{p.stem}: 源 {n}（去重后 {expected}）/ 库 {got}")
         if row is None or row["sha256"] != hashlib.sha256(raw).hexdigest():
             sha_bad.append(p.stem)
     rep.items = total
     rep.checks.append(("源文件数", len(files) == 31, f"{len(files)} 个省级文件"))
-    rep.checks.append(("逐省条数", not count_bad, "; ".join(count_bad[:5]) or "全部一致"))
+    rep.checks.append(("逐省条数", not count_bad, "; ".join(count_bad[:5]) or "全部一致（按去重后预期）"))
     rep.checks.append(("源文件 sha256", not sha_bad, "; ".join(sha_bad[:5]) or "全部一致"))
 
-    # 4：总条数
+    # 4：总条数（源 - 已登记去重）
     db_total = conn.execute("SELECT count(*) FROM heritage").fetchone()[0]
-    rep.checks.append(("总条数", db_total == total, f"源 {total} / 库 {db_total}"))
+    expected_total = total - len(ingest.DEDUPE)
+    rep.checks.append(("总条数", db_total == expected_total,
+                       f"源 {total} - 去重 {len(ingest.DEDUPE)} = {expected_total} / 库 {db_total}"))
+    rep.checks.append(("去重修订", True,
+                       "; ".join(f"{uid} {reason}" for uid, (_p, reason) in ingest.DEDUPE.items())
+                       or "无"))
 
     # 5：字段覆盖——核心字段必须齐全；简介/价值/地址是上游可选字段，只报告不判失败
     q = stats.quality(conn)

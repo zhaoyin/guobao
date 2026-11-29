@@ -2,10 +2,10 @@
 name: "guobao"
 display_name: "国保·全国重点文物保护单位"
 display_name_en: "National Key Cultural Heritage Sites of China"
-description: "全国重点文物保护单位（国保）查询与统计分析：5109 项、8 批次、31 个省级行政区、六类文物。支持按省份/城市/批次/类别/年代检索、排行、交叉统计、数据质量检查。触发词：国保、文物保护单位、全国重点文物保护单位、文保、文化遗产、古建筑、古遗址、古墓葬、石窟寺、石刻、近现代史迹、第八批国保、山西国保。查不到就说查不到，不凭记忆编造批次与名录。"
-description_zh: "全国重点文物保护单位（国保）结构化检索与统计分析。1900+ 字的完整功能：关键词检索、省份/城市/批次/类别/年代过滤、按维度排行与批次×类别交叉表、时间线、数据质量报告、CSV/JSON 导出。数据来自 china-cultural-heritage 开源数据集（5109 条），离线内置 SQLite。"
+description: "全国重点文物保护单位（国保）查询与统计分析：5108 项、8 批次、31 个省级行政区、六类文物。支持按省份/城市/批次/类别/年代检索、排行、交叉统计、数据质量检查。触发词：国保、文物保护单位、全国重点文物保护单位、文保、文化遗产、古建筑、古遗址、古墓葬、石窟寺、石刻、近现代史迹、第八批国保、山西国保。查不到就说查不到，不凭记忆编造批次与名录。"
+description_zh: "全国重点文物保护单位（国保）结构化检索与统计分析。1900+ 字的完整功能：关键词检索、省份/城市/批次/类别/年代过滤、按维度排行与批次×类别交叉表、时间线、数据质量报告、CSV/JSON 导出。数据来自 china-cultural-heritage 开源数据集（5108 条，含第八批 50 处合并项），离线内置 SQLite。"
 description_en: "Search and analyze China's National Key Cultural Heritage Sites (Guobao) — 5,109 sites across 8 batches and 31 provincial-level regions. Filter by province, city, batch, category and era; rank and cross-tabulate; audit data quality; export CSV/JSON. Built-in SQLite, works offline."
-version: "0.1.0"
+version: "0.1.1"
 author: "guobao maintainers"
 examples_zh:
   - "山西第七批国保有哪些古建筑"
@@ -19,7 +19,7 @@ examples_en:
 
 # 国保·全国重点文物保护单位
 
-内置 SQLite（2.2 MB），覆盖 **5109 项**全国重点文物保护单位、**8 个批次**、**31 个省级行政区**、
+内置 SQLite（2.2 MB），覆盖 **5108 项**全国重点文物保护单位、**8 个批次**、**31 个省级行政区**、
 六类文物（古建筑、古遗址、古墓葬、石窟寺及石刻、近现代史迹、其他），离线可用、无需下载。
 
 ## 何时触发
@@ -50,4 +50,5 @@ python3 scripts/guobao.py audit                       # 与源 JSON 对账（31 
 2. 命令无结果就说「本数据集未收录」，不推测未收录项是否存在。
 3. 上游数据集的 `description`（简介）与 `historical_value`（历史价值）字段基本空缺（覆盖率 0%），
    不要编造这两类内容；需要叙述时明确说「数据集无简介，以下为外部资料」。
-4. 统计口径：一项国保按一条记录计；跨省合并项目按上游归属省计。
+4. 统计口径：一条记录计一项国保；跨省合并项目按上游归属省计。
+5. **口径提示**：本库 5108 条 = 官方 5058 处 + 第八批 50 处「与现有国保合并」项目（上游按独立记录计）；其中 1 条上游重复（八宝山革命公墓）已剔除。答总数时把这两句带上，别与官方 5058 混说。
