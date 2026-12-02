@@ -36,9 +36,11 @@ gh repo create <owner>/guobao --public --source=. --remote=origin --push --descr
 
 ## CI（模板）
 
-`.github/workflows/release.yml`：推 `v*` 标签 → 建库 → 测试 → 打包 → 发布 zip 到 GitHub Release。
+`.github/workflows/release.yml`：推 `v*` 标签 → 安装 `zhconv==1.4.3` → 建库 → 测试 → 打包校验，
+只上传构建产物（artifact），**不写 Release**。发布由维护者把同一套 zip 同时上传 GitHub 与 Gitee，
+并在两端下载核对 sha256；这样不会被 CI 用另一套字节覆盖（v0.2.0 曾因此出现 CI 版缺繁体副本的包）。
 
-## v0.2.0（未发布）
+## v0.2.0（2026-12-02 发布）
 
 - **详情链路**：`FIELDS` 补 `level`，`show` 文本模式恢复；同名多条列候选（序号/名称/省市/批次/uid），
   新增 `--pick N`；`--json` 单条仍输出单对象、多条输出 `{"matches":[...]}`；详情末尾追加
@@ -55,7 +57,8 @@ gh repo create <owner>/guobao --public --source=. --remote=origin --push --descr
   `rank/stats --by city` 只算市级并注明「另有 N 条为区/县级，未计入城市排行」。
 - **规模**：建库仍 5108 条；`data/heritage.db` 2,629,632 B（2.63 MB）；
   `build_workbuddy_pkg.py --check` 通过（15 条目，未压缩 2699 KB）；41 条测试通过。
-- **未做**：本轮未生成 zip、未发布 GitHub/Gitee（打包与上线由主流程统一处理）。
+- **发布**：GitHub/Gitee `v0.2.0` 各一份 `workbuddy-guobao-0.2.0.zip`（828,363 B，sha256 `4b44f556…`）；
+  两端下载校验一致，tag CI 的自动发布已关闭。
 
 ## 已发布（2026-11-29）
 
@@ -86,6 +89,5 @@ gh repo create <owner>/guobao --public --source=. --remote=origin --push --descr
   sha256 `fe2ca4d772b4516e0e35cc92e84cf1036561ce80afc8f79ec870c5673817ba31`；`python3 -m unittest discover -s tests` 14 项通过。
 - **已上传（2026-11-29）**：GitHub `v0.1.1`、Gitee `v0.1.1` 各一份 `workbuddy-guobao-0.1.1.zip`，
   两端下载校验 sha256 均 = `fe2ca4d7…`；旧 `v0.1.0` 发布说明已加「请用 v0.1.1」提示。
-- **注意**：仓库带 `v*` 标签的 CI（`release-guobao`）会在推标签时自动建 Release 并打包；
-  本轮 CI 产物先于本地发布生成、内容已核对为 5108 条，但字节与本地包不同（不同平台构建的 SQLite 页布局差异），
-  最终把两端资产统一覆盖成本地包，保证 sha 可复现、与文档一致。
+- **注意（历史）**：v0.1.1 时 CI 会在推标签时自动建 Release，CI 包与本地包字节不同，
+  最终把两端资产统一覆盖成本地包。2026-12 起 CI 改为只验证、不发布，见「CI（模板）」。

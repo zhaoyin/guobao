@@ -1,28 +1,43 @@
 name: release-guobao
+
+# 只做构建与验收，不发布：发布必须由维护者在本地把同一套 zip 同时上传到
+# GitHub 与 Gitee，并在上传后核对 sha256。CI 不再写 Release，避免 CI 产物
+# 覆盖人工上传的字节（v0.2.0 曾因此出现 CI 版缺繁体副本的包）。
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+
 permissions:
-  contents: write
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: 安装构建期可选依赖（与本地构建一致）
+        run: python3 -m pip install --quiet "zhconv==1.4.3"
+
       - name: 建库与验收
         run: |
           python3 tools/guobao.py build
           python3 tools/guobao.py audit
           python3 -m unittest discover -s tests
-      - name: 打包
-        run: python3 tools/build_workbuddy_pkg.py --check && python3 tools/build_workbuddy_pkg.py
-      - name: 发布
-        uses: softprops/action-gh-release@v2
+
+      - name: 打包并校验（只验证，不发布）
+        run: |
+          python3 tools/build_workbuddy_pkg.py --check
+          python3 tools/build_workbuddy_pkg.py
+
+      - name: 上传构建产物（供人工核对，不写 Release）
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ github.ref_name }}
-          name: 国保·全国重点文物保护单位 ${{ github.ref_name }}
-          files: dist/workbuddy-guobao-*.zip
+          name: guobao-${{ github.ref_name }}
+          path: dist/workbuddy-guobao-*.zip
+          retention-days: 14
