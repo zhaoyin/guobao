@@ -10,7 +10,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import db
+from . import db, era as era_mod, hanzi
 
 _PUNCT = "，。、；：！？（）〔〕【】《》〈〉·…—～「」『』“”‘’\"'.,;:!?()[]{}<>"
 
@@ -21,6 +21,20 @@ _PUNCT = "，。、；：！？（）〔〕【】《》〈〉·…—～「」�
 DEDUPE = {
     "7-1944-5-331": ("11", "与 7-1991-5-330 重复（同一处八宝山革命公墓），保留官方编号行"),
 }
+
+LEVEL_CN = {
+    "national": "国家级",
+    "provincial": "省级",
+    "municipal": "市级",
+}
+
+
+def level_cn(value: str | None) -> str:
+    raw = (value or "").strip()
+    if not raw:
+        return "国家级"
+    return LEVEL_CN.get(raw, raw)
+
 
 CATEGORY_CN = {
     "archaeological-sites": "古遗址",
@@ -57,6 +71,40 @@ def bigrams(s: str) -> str:
             out.append(prev + ch)
         prev = ch
     return " ".join(out)
+
+
+# search_text 参与检索的字段（与 v1 一致）
+SEARCH_FIELDS = ("name", "province", "city", "district", "address", "era",
+                 "category", "description", "historical_value")
+
+# 繁简变体写入范围。整段复制会让 DB 逼近 WorkBuddy 包 3 MB 上限，
+# 因此只对名称做繁体副本（繁体查询的主要目标是名称）；其余字段在 zhconv 可用时
+# 由查询期做变体扩展。
+TRAD_FIELDS = ("name",)
+
+
+def admin_level(city: str | None) -> str | None:
+    """city 字段的行政层级：市（地级）/区/县（含旗）/其他；空值返回 None。"""
+    c = (city or "").strip()
+    if not c:
+        return None
+    if c.endswith("市"):
+        return "市"
+    if c.endswith("区"):
+        return "区"
+    if c.endswith(("县", "旗")):
+        return "县"
+    return "其他"
+
+
+def search_text(item: dict) -> str:
+    """折叠后的检索文本 + 名称的繁体副本（zhconv 缺失时只有前者）。"""
+    base = fold(" ".join(str(item.get(k) or "") for k in SEARCH_FIELDS))
+    parts = [base]
+    trad = fold(" ".join(hanzi.to_traditional(str(item.get(k) or "")) for k in TRAD_FIELDS))
+    if trad and trad not in parts:
+        parts.append(trad)
+    return " ".join(parts)
 
 
 @dataclass
@@ -113,28 +161,30 @@ def build(conn: sqlite3.Connection, data_root: Path, verbose: bool = False) -> B
                 continue
             seen_uid.add(uid)
             batch = int(item.get("batch") or 0)
-            search_text = fold(" ".join(str(item.get(k) or "") for k in (
-                "name", "province", "city", "district", "address", "era",
-                "category", "description", "historical_value")))
+            text = search_text(item)
+            info = era_mod.parse(item.get("era"))
             cat_cn, cat_slug = category_cn(item.get("category"))
             hid += 1
             conn.execute(
                 """INSERT INTO heritage(id,uid,name,level,batch,batch_year,category,category_slug,
-                       province,province_code,city,district,address,era,description,historical_value,
-                       sources_json,last_updated,data_quality,contributors,search_text)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (hid, uid, name, item.get("level") or "国家级", batch,
+                       province,province_code,city,district,address,era,era_dynasty,era_from,era_to,
+                       admin_level,description,historical_value,sources_json,last_updated,
+                       data_quality,contributors,search_text)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (hid, uid, name, level_cn(item.get("level")), batch,
                  db.BATCH_YEARS.get(batch), cat_cn, cat_slug,
                  item.get("province") or province, code,
                  item.get("city"), item.get("district"), item.get("address"), item.get("era"),
+                 ",".join(info.labels) or None, info.year_from, info.year_to,
+                 admin_level(item.get("city")),
                  item.get("description"), item.get("historical_value"),
                  json.dumps(item.get("sources"), ensure_ascii=False) if item.get("sources") else None,
                  item.get("last_updated"), item.get("data_quality"),
                  json.dumps(item.get("contributors"), ensure_ascii=False) if item.get("contributors") else None,
-                 search_text),
+                 text),
             )
             conn.execute("INSERT INTO heritage_fts(rowid,bigram) VALUES(?,?)",
-                         (hid, bigrams(search_text)))
+                         (hid, bigrams(text)))
             count += 1
         conn.execute(
             "INSERT OR REPLACE INTO source_file(province_code,path,items,sha256,mtime) VALUES(?,?,?,?,?)",

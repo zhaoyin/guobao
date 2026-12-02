@@ -1,15 +1,18 @@
-"""SQLite schema（v1）：一条国保 = 一行 heritage，附全文倒排与源数据指纹。"""
+"""SQLite schema（v2）：一条国保 = 一行 heritage，附全文倒排与源数据指纹。
+
+v2 在 v1 上增加 4 列：era_dynasty / era_from / era_to（年代归一）与 admin_level（城市行政层级）。
+"""
 from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 BATCH_YEARS = {1: 1961, 2: 1982, 3: 1988, 4: 1996, 5: 2001, 6: 2006, 7: 2013, 8: 2019}
 
 DDL = """
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 
@@ -27,7 +30,11 @@ CREATE TABLE IF NOT EXISTS heritage(
   city             TEXT,
   district         TEXT,
   address          TEXT,
-  era              TEXT,
+  era              TEXT,                     -- 上游自由文本原文（745 个值）
+  era_dynasty      TEXT,                     -- 归一后的朝代标签，逗号分隔（如「宋,清」）
+  era_from         INTEGER,                  -- 起始年（公元前为负）
+  era_to           INTEGER,                  -- 结束年
+  admin_level      TEXT,                     -- city 的行政层级：市/区/县/其他
   description      TEXT,
   historical_value TEXT,
   sources_json     TEXT,
@@ -41,6 +48,8 @@ CREATE INDEX IF NOT EXISTS heritage_province ON heritage(province);
 CREATE INDEX IF NOT EXISTS heritage_city ON heritage(city);
 CREATE INDEX IF NOT EXISTS heritage_category ON heritage(category);
 CREATE INDEX IF NOT EXISTS heritage_era ON heritage(era);
+CREATE INDEX IF NOT EXISTS heritage_dynasty ON heritage(era_dynasty);
+CREATE INDEX IF NOT EXISTS heritage_admin_level ON heritage(admin_level);
 
 -- 二元字全文倒排（contentless + detail=none）：中文 2 字词可原生命中
 CREATE VIRTUAL TABLE IF NOT EXISTS heritage_fts USING fts5(

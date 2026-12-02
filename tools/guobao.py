@@ -3,10 +3,14 @@
 
   python3 tools/guobao.py build [--data-root sources/data/national-level] [--db data/heritage.db]
   python3 tools/guobao.py search 故宫 [--province 北京] [--batch 1] [--category 古建筑]
+  python3 tools/guobao.py search "山西 石窟" [--any] [--limit 10] [--total]
+  python3 tools/guobao.py query --dynasty 宋 --century 11 --city-level 市
   python3 tools/guobao.py show 1-1-001
+  python3 tools/guobao.py show 兴国寺塔 [--pick 2]
   python3 tools/guobao.py stats --by province --top 15
+  python3 tools/guobao.py stats --by dynasty
   python3 tools/guobao.py stats --cross batch,category
-  python3 tools/guobao.py rank --by province
+  python3 tools/guobao.py rank --by city
   python3 tools/guobao.py timeline
   python3 tools/guobao.py quality
   python3 tools/guobao.py export --format csv --out out.csv
@@ -34,7 +38,13 @@ def _conn(args):
     p = Path(args.db)
     if not p.exists():
         sys.exit(f"数据库不存在：{p}\n先运行：python3 tools/guobao.py build")
-    return db.open_db(p, readonly=True)
+    conn = db.open_db(p, readonly=True)
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version != db.SCHEMA_VERSION:
+        conn.close()
+        sys.exit(f"数据库 schema v{version}，当前代码需要 v{db.SCHEMA_VERSION}；"
+                 "请重新运行：python3 tools/guobao.py build")
+    return conn
 
 
 def cmd_build(args) -> int:
@@ -50,9 +60,11 @@ def cmd_build(args) -> int:
     conn = db.open_db(out)
     rep = ingest.build(conn, data, verbose=args.verbose)
     conn.commit()
+    unnorm = conn.execute("SELECT count(*) FROM heritage WHERE era_dynasty IS NULL").fetchone()[0]
     print(f"建库完成：{out}")
     print(f"  记录 {rep.items}｜省级文件 {rep.provinces}｜批次 {rep.batches}"
           f"｜体积 {out.stat().st_size/1e6:.1f} MB｜耗时 {rep.seconds:.2f}s")
+    print(f"  年代归一 {rep.items - unnorm}/{rep.items} 条（余下为非断代文本，保留原 era）")
     for m in rep.missing[:10]:
         print("  ⚠", m)
     return 0
@@ -62,6 +74,8 @@ def _query(args) -> search.Query:
     return search.Query(
         kw=args.keyword, province=args.province, city=args.city, batch=args.batch,
         category=args.category, era=args.era, level=args.level,
+        dynasty=args.dynasty, century=args.century, year=args.year,
+        city_level=args.city_level, any_token=args.any,
         sort=args.sort, limit=args.limit, offset=args.offset,
     )
 
@@ -70,8 +84,11 @@ def cmd_search(args) -> int:
     conn = _conn(args)
     q = _query(args)
     t0 = time.perf_counter()
-    rows = search.search(conn, q)
-    total = search.count(conn, q) if args.total else None
+    try:
+        rows = search.search(conn, q)
+        total = search.count(conn, q) if args.total else None
+    except ValueError as exc:   # --century 等参数口径错误
+        sys.exit(str(exc))
     ms = (time.perf_counter() - t0) * 1000
     if args.json:
         print(fmt.to_json({"total": total, "rows": [fmt.row_dict(r) for r in rows]}))
@@ -83,11 +100,29 @@ def cmd_search(args) -> int:
 
 def cmd_show(args) -> int:
     conn = _conn(args)
-    row = search.get(conn, args.key)
-    if not row:
+    rows = search.get(conn, args.key, all_matches=True)
+    if not rows:
         print(f"未找到：{args.key}")
         return 1
-    print(fmt.to_json(row) if args.json else fmt.render_detail(row))
+    if args.pick is not None:
+        if not 1 <= args.pick <= len(rows):
+            print(f"--pick 超出范围：1~{len(rows)}")
+            return 1
+        rows = [rows[args.pick - 1]]
+    if args.json:
+        # 单条保持旧格式（单对象）；同名多条返回 {"matches": [...]}，--pick 取单条
+        payload = fmt.row_dict(rows[0]) if len(rows) == 1 else {
+            "matches": [fmt.row_dict(r) for r in rows]}
+        print(fmt.to_json(payload))
+        return 0
+    if len(rows) == 1:
+        print(fmt.render_detail(rows[0]))
+    else:
+        exact = all(r["name"] == args.key for r in rows)
+        title = (f"# 「{args.key}」有 {len(rows)} 条同名记录" if exact
+                 else f"# 「{args.key}」有 {len(rows)} 条名称匹配记录")
+        note = None if exact or len(rows) < 50 else "仅列出前 50 条，请用更精确的名称"
+        print(fmt.render_candidates(rows, title=title, note=note))
     return 0
 
 
@@ -95,18 +130,35 @@ def cmd_stats(args) -> int:
     conn = _conn(args)
     if args.cross:
         a, _, b = args.cross.replace("，", ",").partition(",")
-        data = stats.cross(conn, a.strip(), b.strip())
+        try:
+            data = stats.cross(conn, a.strip(), b.strip())
+        except ValueError as exc:
+            sys.exit(str(exc))
         print(fmt.to_json(data) if args.json else fmt.render_cross(data))
         return 0
     if args.by:
-        rows = stats.counts(conn, args.by, limit=args.top)
-        print(fmt.to_json(rows) if args.json else fmt.render_counts(rows, title=f"# 按 {args.by} 统计（Top {args.top}）"))
+        try:
+            rows = stats.counts(conn, args.by, limit=args.top)
+        except ValueError as exc:
+            sys.exit(str(exc))
+        total, note = None, None
+        if args.by == "city":
+            total = conn.execute(
+                "SELECT count(*) FROM heritage WHERE admin_level='市'").fetchone()[0]
+            note = stats.city_note(conn)
+        elif args.by == "dynasty":
+            total = conn.execute("SELECT count(*) FROM heritage").fetchone()[0]
+            note = "多朝代记录在每个标签下各计一次，故标签合计大于记录总数"
+        title = f"# 按 {args.by} 统计（Top {args.top}）"
+        print(fmt.to_json(rows) if args.json
+              else fmt.render_counts(rows, title=title, total=total, note=note))
         return 0
     ov = stats.overview(conn)
     if args.json:
         print(fmt.to_json(ov))
         return 0
-    print(f"# 国保全景：{ov['total']} 项｜{ov['provinces']} 个省级行政区｜{ov['cities']} 个城市")
+    print(f"# 国保全景：{ov['total']} 项｜{ov['provinces']} 个省级行政区"
+          f"｜{ov['cities']} 个市级城市名（区/县另计）")
     print()
     print(fmt.render_counts(ov["batches"], title="## 批次"))
     print()
@@ -118,8 +170,19 @@ def cmd_stats(args) -> int:
 
 def cmd_rank(args) -> int:
     conn = _conn(args)
-    rows = stats.counts(conn, args.by, limit=args.top)
-    print(fmt.to_json(rows) if args.json else fmt.render_counts(rows, title=f"# {args.by} 排行"))
+    try:
+        rows = stats.counts(conn, args.by, limit=args.top)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    if args.json:
+        print(fmt.to_json(rows))
+        return 0
+    note, total = None, None
+    if args.by == "city":
+        total = conn.execute(
+            "SELECT count(*) FROM heritage WHERE admin_level='市'").fetchone()[0]
+        note = stats.city_note(conn)
+    print(fmt.render_counts(rows, title=f"# {args.by} 排行", total=total, note=note))
     return 0
 
 
@@ -178,7 +241,10 @@ def cmd_stat(args) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="guobao", description="国保：全国重点文物保护单位查询分析")
+    ap = argparse.ArgumentParser(
+        prog="guobao", description="国保：全国重点文物保护单位查询分析",
+        epilog="示例：guobao search '山西 石窟' --total｜guobao search 紫禁城"
+               "｜guobao show 兴国寺塔 --pick 2｜guobao query --dynasty 宋 --century 11")
     ap.add_argument("--version", action="version", version=f"guobao {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -198,13 +264,21 @@ def main(argv=None) -> int:
         s.add_argument("--province"); s.add_argument("--city")
         s.add_argument("--batch", type=int); s.add_argument("--category")
         s.add_argument("--era"); s.add_argument("--level")
+        s.add_argument("--dynasty", help="朝代标签（北宋/南宋归一到宋；多值逗号分隔并按 OR 命中）")
+        s.add_argument("--century", type=int, help="公元第 N 世纪（按年代区间重叠命中；公元前请用 --year 负数）")
+        s.add_argument("--year", type=int, help="年份（公元前用负数，如 -2000）")
+        s.add_argument("--city-level", choices=search.CITY_LEVELS,
+                       help="city 字段的行政层级（市/区/县/其他）")
+        s.add_argument("--any", action="store_true", help="多词按 OR 匹配（默认 AND）")
         s.add_argument("--sort", default="batch", choices=["batch", "name", "province", "era"])
         s.add_argument("--limit", type=int, default=20); s.add_argument("--offset", type=int, default=0)
         s.add_argument("--total", action="store_true", help="附带总数")
         s.add_argument("--json", action="store_true")
 
-    sh = add("show", cmd_show, "按编号/名称查看详情")
-    sh.add_argument("key"); sh.add_argument("--json", action="store_true")
+    sh = add("show", cmd_show, "按编号/名称查看详情（同名多条列候选）")
+    sh.add_argument("key")
+    sh.add_argument("--pick", type=int, help="同名多条时选择第 N 条（1 起）")
+    sh.add_argument("--json", action="store_true")
 
     st = add("stats", cmd_stats, "全景/维度/交叉统计")
     st.add_argument("--by"); st.add_argument("--cross"); st.add_argument("--top", type=int, default=15)

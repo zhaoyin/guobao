@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """WorkBuddy 打包：SKILL.md 在根层、≤3 MB、无 __MACOSX/.DS_Store。
 
-本技能数据只有 2.2 MB，直接内嵌 `data/heritage.db`，用户安装后零下载即可查询。
+本技能数据约 2.6 MB，直接内嵌 `data/heritage.db`，用户安装后零下载即可查询。
 """
 from __future__ import annotations
 

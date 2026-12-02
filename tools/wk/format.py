@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from urllib.parse import quote
 
 
 def row_dict(row: sqlite3.Row) -> dict:
@@ -30,6 +31,23 @@ def _batch(batch: int, year: int | None) -> str:
     return f"第{batch}批" + (f"（{year}）" if year else "")
 
 
+def map_query(r) -> str:
+    """地图检索词：名称 + 省 + 市（去重、保持顺序），不编造坐标。"""
+    parts = [r["name"]]
+    for key in ("province", "city"):
+        v = r[key] if hasattr(r, "keys") else r.get(key)
+        if v and v not in parts:
+            parts.append(v)
+    return " ".join(parts)
+
+
+def map_links(r) -> tuple[str, str]:
+    """返回 (高德, 百度) 地图检索链接；只拼检索词，不伪造经纬度。"""
+    query = quote(map_query(r), safe="")
+    return (f"https://uri.amap.com/search?keyword={query}",
+            f"https://map.baidu.com/search/{query}")
+
+
 def render_list(rows: list[sqlite3.Row], *, title: str = "", total: int | None = None) -> str:
     lines = []
     if title:
@@ -44,6 +62,21 @@ def render_list(rows: list[sqlite3.Row], *, title: str = "", total: int | None =
         )
     if total is not None and total > len(rows):
         lines.append(f"…… 共 {total} 条，已显示 {len(rows)} 条（用 --limit/--offset 翻页）")
+    return "\n".join(lines)
+
+
+def render_candidates(rows: list[sqlite3.Row], *, title: str = "",
+                      note: str | None = None) -> str:
+    """同名候选列表：序号、名称、省市、批次、类别、uid，供 --pick 选择。"""
+    lines = [title] if title else []
+    for i, r in enumerate(rows, 1):
+        lines.append(
+            f"{i:>2}. {r['name']}｜{place(r) or '—'}｜{_batch(r['batch'], r['batch_year'])}"
+            f"｜{r['category'] or '—'}｜{r['uid']}"
+        )
+    lines.append("用 --pick N 查看第 N 条详情")
+    if note:
+        lines.append(note)
     return "\n".join(lines)
 
 
@@ -73,17 +106,24 @@ def render_detail(r: sqlite3.Row) -> str:
             out.append(f"- {json.dumps(src, ensure_ascii=False)}")
     if r["data_quality"]:
         out += ["", f"> 数据质量：{r['data_quality']}｜更新：{r['last_updated'] or '—'}"]
+    amap, baidu = map_links(r)
+    out += ["", "## 地图检索", "", f"- 高德：{amap}", f"- 百度：{baidu}",
+            "> 按「名称 省 市」拼检索词，未使用坐标。"]
     return "\n".join(out)
 
 
-def render_counts(rows: list[tuple[str, int]], *, title: str = "", total: int | None = None) -> str:
+def render_counts(rows: list[tuple[str, int]], *, title: str = "", total: int | None = None,
+                  note: str | None = None) -> str:
     total = total or sum(n for _, n in rows) or 1
+    peak = max((n for _, n in rows), default=0) or 1
     width = max((len(str(k)) for k, _ in rows), default=4)
     lines = [title] if title else []
     for k, n in rows:
-        bar = "█" * max(1, round(24 * n / total))
+        bar = "█" * max(1, round(24 * n / peak))   # 条形按最高值缩放，占比按 total
         lines.append(f"{k:>{width}} {n:>5}  {n/total:5.1%} {bar}")
     lines.append(f"{'合计':>{width}} {total:>5}")
+    if note:
+        lines.append(f"注：{note}")
     return "\n".join(lines)
 
 

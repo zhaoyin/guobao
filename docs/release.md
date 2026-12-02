@@ -3,10 +3,11 @@
 ## 本地构建与验收
 
 ```bash
-python3 tools/guobao.py build                 # JSON → SQLite（0.1 s，2.2 MB）
+python3 tools/guobao.py build                 # JSON → SQLite（约 0.2 s，2.6 MB，schema v2）
 python3 tools/guobao.py audit                 # 31 个源文件 sha256 + 条数对账
-python3 -m unittest discover -s tests         # 13 条测试
-python3 tools/build_workbuddy_pkg.py          # 生成 dist/workbuddy-guobao-0.1.1.zip（≈640 KB，内嵌数据库）
+python3 -m unittest discover -s tests         # 41 条测试
+python3 tools/build_workbuddy_pkg.py --check  # 只校验包（未压缩 ≤3 MB）
+python3 tools/build_workbuddy_pkg.py          # 生成 dist/workbuddy-guobao-0.2.0.zip（内嵌数据库）
 ```
 
 `build_workbuddy_pkg.py --check` 只校验不打包；包内必须满足：SKILL.md 在根层、≤3 MB、
@@ -15,14 +16,14 @@ python3 tools/build_workbuddy_pkg.py          # 生成 dist/workbuddy-guobao-0.1
 ## WorkBuddy 上架
 
 1. 开放平台「创建技能」：名称 `guobao`、显示名「国保·全国重点文物保护单位」、类目选「知识/教育」类。
-2. 上传 `dist/workbuddy-guobao-0.1.1.zip`（640 KB，数据已内嵌，用户安装后**零下载**即可查询）。
+2. 上传 `dist/workbuddy-guobao-0.2.0.zip`（数据已内嵌，用户安装后**零下载**即可查询）。
 3. 提交审核（约 7 个工作日）。
 4. 过审后用这 8 条提问抽检：故宫是第几批 / 山西第七批古建筑有多少 / 各省国保排行 /
    古遗址最多的省 / 第八批公布年份 / 洛阳龙门石窟类别 / 杭州有哪些国保 / 全国国保总数。
 
 ## GitHub / Gitee（可选）
 
-本技能很小（仓库约 3 MB，zip 638 KB），不需要分库与数据资产：
+本技能很小（仓库约 3.5 MB，DB 2.63 MB），不需要分库与数据资产：
 
 ```bash
 git init && git add -A && git commit -m "feat: guobao 国保查询分析技能"
@@ -31,11 +32,30 @@ gh repo create <owner>/guobao --public --source=. --remote=origin --push --descr
 ```
 
 数据版权提示：上游仓库未附 LICENSE，公开分发前请先确认授权；或只分发代码与构建脚本，
-让用户自行运行 `fetch_data.py` 从上游拉取数据（当前 v0.1 内置数据，适合个人研究）。
+让用户自行运行 `fetch_data.py` 从上游拉取数据（当前 v0.2 内置数据，适合个人研究）。
 
 ## CI（模板）
 
 `.github/workflows/release.yml`：推 `v*` 标签 → 建库 → 测试 → 打包 → 发布 zip 到 GitHub Release。
+
+## v0.2.0（未发布）
+
+- **详情链路**：`FIELDS` 补 `level`，`show` 文本模式恢复；同名多条列候选（序号/名称/省市/批次/uid），
+  新增 `--pick N`；`--json` 单条仍输出单对象、多条输出 `{"matches":[...]}`；详情末尾追加
+  高德/百度地图检索链接（`urllib.parse.quote` 拼名称+省市，不含坐标）。
+- **检索召回**：关键词按 `[\s,，、;；]+` 切 token，默认 AND、`--any` 为 OR；每个 token 仍走
+  「bigram FTS 粗筛 + `instr(search_text, token)` 子串校验」。新增 `tools/wk/aliases.py`
+  （紫禁城↔故宫、千佛洞↔莫高窟、云岗↔云冈、赵州桥↔安济桥等，别名只认记录名精确相等）。
+  `zhconv` 为可选依赖：建库时把名称的繁体变体写入 search_text（整段复制会让 DB 超 2.8 MB，
+  故只做名称），查询期可用时再做繁简扩展；缺失时降级为不做繁简、不报错。
+- **年代归一**：新增 `tools/wk/era.py`（规范朝代表 + 父级归一 + 四位年份/世纪/年代解析），
+  库表增加 `era_dynasty/era_from/era_to`，schema 升到 v2；新增 `--dynasty/--century/--year`
+  和 `stats --by dynasty`；`--era` 保留原文 LIKE 行为。
+- **城市层级**：库表增加 `admin_level`（市/区/县/其他），新增 `--city-level`；
+  `rank/stats --by city` 只算市级并注明「另有 N 条为区/县级，未计入城市排行」。
+- **规模**：建库仍 5108 条；`data/heritage.db` 2,629,632 B（2.63 MB）；
+  `build_workbuddy_pkg.py --check` 通过（15 条目，未压缩 2699 KB）；41 条测试通过。
+- **未做**：本轮未生成 zip、未发布 GitHub/Gitee（打包与上线由主流程统一处理）。
 
 ## 已发布（2026-11-29）
 
